@@ -200,6 +200,73 @@ skip_repair_during_update() {
 	log_msg -warn "An update is running: not repairing $1 files now."
 }
 
+# Keep list of sysupgrade: a firmware upgrade that keeps the settings reads every file in
+# /lib/upgrade/keep.d. With the global option preserve_files (default 1) this one lists
+# Geomate's files, its config, /etc/geomate.d (IP lists, geo data, runtime state, md5
+# registries), the boot links, the IP lists outside /etc/geomate.d and itself, so the flash
+# restores it too. Written at every start, only when its content changed
+GEOMATE_KEEP_FILE=/lib/upgrade/keep.d/geomate
+
+# config_foreach callback: add the IP list of filter $1 to $keep_lists when it lies outside
+# /etc/geomate.d. sysupgrade splits the lines of its lists at white space and expands globs,
+# so only a path of letters, digits and '._/-' can be kept
+add_keep_list() {
+    local ip_list
+    config_get ip_list "$1" ip_list
+    case "$ip_list" in
+        /etc/geomate.d/*|*[!A-Za-z0-9._/-]*) return 0 ;;
+        /*) ;;
+        *) return 0
+    esac
+    case "$_NL_$keep_lists" in *"$_NL_$ip_list$_NL_"*) return 0; esac
+    keep_lists="$keep_lists$ip_list$_NL_"
+}
+
+# Write or remove $GEOMATE_KEEP_FILE. Needs config_load; a failure costs only the
+# preservation, never the start
+update_keep_file() {
+    local preserve keep_lists='' tmp_file="${GEOMATE_TMP_DIR}/keep.d.geomate"
+
+    config_get_bool preserve global preserve_files 1
+    # A package installation leaves its files to the package manager
+    [ "$UPD_CHANNEL" = package ] && preserve=0
+
+    if [ "$preserve" -eq 0 ]; then
+        [ -e "$GEOMATE_KEEP_FILE" ] || return 0
+        if rm -f "$GEOMATE_KEEP_FILE"; then
+            log_msg "Firmware upgrades no longer keep Geomate: removed $GEOMATE_KEEP_FILE."
+        else
+            log_msg -warn "Failed to remove $GEOMATE_KEEP_FILE."
+        fi
+        return 0
+    fi
+
+    config_foreach add_keep_list geo_filter
+    if ! mkdir -p "$GEOMATE_TMP_DIR" || ! {
+        printf '%s\n' "# Written by $GEOMATE_SERVICE_PATH at every start (option preserve_files)" \
+            /etc/config/geomate /etc/geomate.d/ "/etc/rc.d/S${START}${name}" \
+            "/etc/rc.d/K${STOP}${name}" "$GEOMATE_KEEP_FILE" &&
+        print_file_list BACKEND ALL && print_file_list FRONTEND ALL &&
+        printf '%s' "$keep_lists"
+    } > "$tmp_file"; then
+        rm -f "$tmp_file"
+        log_msg -warn "Failed to build the list of files a firmware upgrade keeps."
+        return 0
+    fi
+
+    if cmp -s "$tmp_file" "$GEOMATE_KEEP_FILE"; then
+        rm -f "$tmp_file"
+        return 0
+    fi
+    if ! mkdir -p "${GEOMATE_KEEP_FILE%/*}" || ! mv "$tmp_file" "$GEOMATE_KEEP_FILE" ||
+        ! chmod 644 "$GEOMATE_KEEP_FILE"; then
+        rm -f "$tmp_file"
+        log_msg -warn "Failed to write $GEOMATE_KEEP_FILE."
+        return 0
+    fi
+    log_msg "Firmware upgrades that keep the settings keep Geomate too: wrote $GEOMATE_KEEP_FILE."
+}
+
 start_service() {
 	# handle first run after installation or update from older versions
 	if [ "$VERSION" = dev ] && ! skip_repair_during_update "$GEOMATE_COMPONENTS"; then
@@ -248,6 +315,7 @@ start_service() {
 
     local enabled
     config_load 'geomate'
+    update_keep_file
     config_get_bool enabled global enabled 0
     
     if [ "$enabled" -eq 0 ]; then
