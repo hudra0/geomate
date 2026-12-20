@@ -2692,7 +2692,10 @@ case "$1" in
         # nft before 1.1.1 and not after a start with nft errors.
         # An element with a timeout of its own is parked (private, reserved or not
         # located), every other one is a server that waits for its geolocation
-        printf '%s\n' 'src_ip_multi set_counters blocked_ip geolocate_status geo_reload check_interval rx_counters ui_update fast_verdict'
+        # preserve_files: the global option preserve_files (default 1) makes every start
+        # write /lib/upgrade/keep.d/geomate, so a firmware upgrade that keeps the settings
+        # keeps Geomate's files, IP lists and geo data; 0 removes that file at the next start
+        printf '%s\n' 'src_ip_multi set_counters blocked_ip geolocate_status geo_reload check_interval rx_counters ui_update fast_verdict preserve_files'
         ;;
     run)
         run
