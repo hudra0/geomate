@@ -963,7 +963,7 @@ The backup is packed with gzip: geo data of 8 MB take about 300 KB in it. After 
 
 In the web interface the option is **Keep on Firmware Upgrade** in the Global Settings. Turned off, the next start deletes the file. An IP list outside `/etc/geomate.d` whose path has other characters than letters, digits and `._/-` is not kept, because sysupgrade splits the lines of its lists at spaces.
 
-The packages Geomate needs (`curl`, `jq`, `lua`, `luci-lua-runtime`) are not in the backup. Attended Sysupgrade and owut build the new firmware with the installed packages; after any other firmware install them before Geomate starts.
+The packages Geomate needs (`curl`, `jq`, `lua`, `luci-lua-runtime`) are not in the backup. Attended Sysupgrade and owut build the new firmware with the installed packages. After any other firmware upgrade, install them again, then run `/etc/init.d/rpcd restart` and `/etc/init.d/geomate restart`.
 
 Older versions of Geomate write no keep list. Update Geomate before the firmware upgrade, or add the paths to `/etc/sysupgrade.conf` by hand.
 
